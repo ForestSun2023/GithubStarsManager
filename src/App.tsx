@@ -19,12 +19,15 @@ import { applyThemePreset } from './lib/themePresets';
 import { applyThemeTokens } from './utils/themeTokens';
 import { changeAppLanguage } from './i18n';
 import { useAutoUpdateCheck } from './hooks/useAutoUpdateCheck';
+import { useWebHashRouting } from './hooks/useWebHashRouting';
 import { logger } from './services/logger';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
 import { ProfileStatusBanners } from './components/ProfileStatusBanners';
 import { ListsPushIndicator } from './components/ListsPushIndicator';
 import { PluginPageHost } from './components/PluginPageHost';
+import { DeepLinkHost } from './components/DeepLinkHost';
 import { useBackendLifecycle } from './features/lifecycle/hooks/useBackendLifecycle';
+import { useAICacheMaintenance } from './hooks/useAICacheMaintenance';
 import type { AppState } from './types';
 import { hasActiveSearchFilters } from './utils/repoSearch';
 import { isElectron, loadEncryptedXAuthViaDesktop } from './services/electronProxy';
@@ -171,12 +174,14 @@ const RepositoriesView = React.memo(({
     if (event.button !== 0) return;
     event.preventDefault();
     const startX = event.clientX;
+    // In RTL the sidebar sits on the right, so dragging left must widen it.
+    const directionSign = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
     const startWidth = sidebarWidth;
     let latestWidth = startWidth;
     setIsResizingSidebar(true);
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
-      const next = Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(startWidth + (moveEvent.clientX - startX))));
+      const next = Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(startWidth + directionSign * (moveEvent.clientX - startX))));
       latestWidth = next;
       setSidebarWidth(next);
     };
@@ -201,7 +206,8 @@ const RepositoriesView = React.memo(({
   }, [commitSidebarWidth]);
 
   const handleSidebarResizeKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 32 : 16;
+    // Arrow keys follow the visual side: in RTL the sidebar is on the right.
+    const step = (event.shiftKey ? 32 : 16) * (getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1);
     switch (event.key) {
       case 'ArrowLeft':
         event.preventDefault();
@@ -346,6 +352,13 @@ function App() {
 
   useAutoUpdateCheck();
   useBackendLifecycle(hasHydrated);
+  useAICacheMaintenance(hasHydrated);
+  useWebHashRouting({
+    hasHydrated,
+    isAuthenticated,
+    currentView,
+    selectedCategory,
+  });
 
   const theme = resolveTheme(themeMode, systemTheme);
   useSystemThemeSync(themeMode);
@@ -481,6 +494,7 @@ function App() {
       <>
         <ProfileStatusBanners />
         <LoginScreen />
+        <DeepLinkHost hasHydrated={hasHydrated} />
       </>
     );
   }
@@ -506,6 +520,7 @@ function App() {
       <SyncModeChoiceModal />
       <ListsPushIndicator />
       <PluginPageHost />
+      <DeepLinkHost hasHydrated={hasHydrated} />
     </div>
   );
 }

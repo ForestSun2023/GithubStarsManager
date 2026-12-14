@@ -13,6 +13,12 @@ import type {
   VectorSearchConfig,
   VectorSearchStatus,
   RepositoryChatSettings,
+  AICachePolicy,
+  AICacheSettings,
+} from '../types';
+import {
+  DEFAULT_AI_CACHE_SETTINGS,
+  snapAICacheRetentionDays,
 } from '../types';
 import { defaultRepositoryChatAgentBudget, defaultRepositoryChatSettings } from '../types/repositoryChat';
 import { EMBEDDING_FORMAT_VERSION } from '../services/vectorSearchService';
@@ -64,6 +70,7 @@ export type PersistedAppState = Partial<
     | 'aiConfigs'
     | 'activeAIConfig'
     | 'repositoryChatSettings'
+    | 'aiCacheSettings'
     | 'themeTokens'
     | 'embeddingConfigs'
     | 'activeEmbeddingConfig'
@@ -197,6 +204,29 @@ export const normalizeRepositoryChatSettings = (value: unknown): RepositoryChatS
   };
 };
 
+const normalizeAICachePolicy = (raw: unknown, fallback: AICachePolicy): AICachePolicy => {
+  const record = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const retentionDays = typeof record.retentionDays === 'number' && Number.isFinite(record.retentionDays)
+    ? snapAICacheRetentionDays(record.retentionDays)
+    : fallback.retentionDays;
+  return {
+    enabled: typeof record.enabled === 'boolean' ? record.enabled : fallback.enabled,
+    retentionDays,
+  };
+};
+
+export const normalizeAICacheSettings = (value: unknown): AICacheSettings => {
+  const record = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  return {
+    releaseSummary: normalizeAICachePolicy(record.releaseSummary, DEFAULT_AI_CACHE_SETTINGS.releaseSummary),
+    discoveryAnalysis: normalizeAICachePolicy(record.discoveryAnalysis, DEFAULT_AI_CACHE_SETTINGS.discoveryAnalysis),
+  };
+};
+
 export const normalizeNumberSet = (value: unknown): Set<number> => {
   if (value instanceof Set) {
     return new Set(Array.from(value).filter((item): item is number => typeof item === 'number'));
@@ -217,6 +247,8 @@ export const defaultVectorSearchConfig: VectorSearchConfig = {
   embeddingConfigId: '',
   indexMode: 'readme',
   readmeMaxChars: 6000,
+  batchSize: 32,
+  embedConcurrency: 1,
   searchThreshold: 0.35,
   searchTopK: 30,
   enableHyDE: true,
@@ -330,6 +362,12 @@ export const normalizeVectorSearchConfig = (
     readmeMaxChars: typeof config.readmeMaxChars === 'number' && config.readmeMaxChars > 0
       ? config.readmeMaxChars
       : defaultVectorSearchConfig.readmeMaxChars,
+    batchSize: typeof config.batchSize === 'number' && Number.isInteger(config.batchSize) && config.batchSize >= 1 && config.batchSize <= 128
+      ? config.batchSize
+      : defaultVectorSearchConfig.batchSize,
+    embedConcurrency: typeof config.embedConcurrency === 'number' && Number.isInteger(config.embedConcurrency) && config.embedConcurrency >= 1 && config.embedConcurrency <= 8
+      ? config.embedConcurrency
+      : defaultVectorSearchConfig.embedConcurrency,
     searchThreshold,
     searchTopK,
     enableHyDE: typeof config.enableHyDE === 'boolean'

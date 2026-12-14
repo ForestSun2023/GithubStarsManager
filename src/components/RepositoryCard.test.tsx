@@ -22,9 +22,14 @@ const actionMocks = vi.hoisted(() => ({
     unstar: vi.fn(),
     toggleReleaseSubscription: vi.fn(),
     isSubscribed: true,
+    isStarredSubscribed: true,
+    isStarredSourceEnabled: true,
+    activeReleaseSources: ['starred-release-subscription'] as Array<'starred-release-subscription' | 'watch-custom-release' | 'custom-release'>,
+    externalReleaseSources: [] as Array<'starred-release-subscription' | 'watch-custom-release' | 'custom-release'>,
     isAnalyzing: false,
     isFindingSimilar: false,
     isUnstarring: false,
+    isArchived: false,
     vectorSearchAvailable: true,
   },
 }));
@@ -213,9 +218,14 @@ beforeEach(() => {
   storeState.vectorSearchConfig.enabled = true;
   Object.assign(actionMocks.actions, {
     isSubscribed: true,
+    isStarredSubscribed: true,
+    isStarredSourceEnabled: true,
+    activeReleaseSources: ['starred-release-subscription'],
+    externalReleaseSources: [],
     isAnalyzing: false,
     isFindingSimilar: false,
     isUnstarring: false,
+    isArchived: false,
     vectorSearchAvailable: true,
   });
   mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) => (
@@ -1250,5 +1260,120 @@ describe('RepositoryCard display preferences (issue #565)', () => {
     );
     expect(screen.getByText('Original description text')).toBeInTheDocument();
     expect(screen.queryByText('AI summary text')).not.toBeInTheDocument();
+  });
+});
+
+describe('RepositoryCard release subscription presentation', () => {
+  it('sets aria-pressed="false" while keeping external tracking tooltip when only tracked by watch source', () => {
+    Object.assign(actionMocks.actions, {
+      isSubscribed: true,
+      isStarredSubscribed: false,
+      activeReleaseSources: ['watch-custom-release'],
+      externalReleaseSources: ['watch-custom-release'],
+    });
+
+    renderRepositoryCard('grid');
+
+    const subscribeButton = screen.getByRole('button', { name: /已通过.*Watch 仓库.*追踪 Release/ });
+    expect(subscribeButton).toHaveAttribute('aria-pressed', 'false');
+    expect(subscribeButton.querySelector('svg.lucide-bell')).toBeInTheDocument();
+  });
+
+  it('shows disabled-source presentation with BellOff and aria-pressed="false" when starred source is disabled', () => {
+    Object.assign(actionMocks.actions, {
+      isSubscribed: false,
+      isStarredSubscribed: false,
+      isStarredSourceEnabled: false,
+      activeReleaseSources: [],
+      externalReleaseSources: [],
+    });
+
+    renderRepositoryCard('grid');
+
+    const subscribeButton = screen.getByRole('button', {
+      name: '星标订阅来源已关闭，请在 Release 来源设置中启用',
+    });
+    expect(subscribeButton).toHaveAttribute('aria-pressed', 'false');
+    expect(subscribeButton.querySelector('svg.lucide-bell-off')).toBeInTheDocument();
+  });
+
+  it('shows external tracking with Bell and aria-pressed="false" when external sources are active and starred source is disabled', () => {
+    Object.assign(actionMocks.actions, {
+      isSubscribed: true,
+      isStarredSubscribed: false,
+      isStarredSourceEnabled: false,
+      activeReleaseSources: ['watch-custom-release'],
+      externalReleaseSources: ['watch-custom-release'],
+    });
+
+    renderRepositoryCard('grid');
+
+    const subscribeButton = screen.getByRole('button', {
+      name: /已通过.*Watch 仓库.*追踪 Release（星标订阅来源已关闭）/,
+    });
+    expect(subscribeButton).toHaveAttribute('aria-pressed', 'false');
+    expect(subscribeButton.querySelector('svg.lucide-bell')).toBeInTheDocument();
+  });
+});
+
+describe('RepositoryCard archived unstar guard', () => {
+  it('disables the Unstar menu item with title and visible hint when archived in grid and list modes', async () => {
+    const user = userEvent.setup();
+    actionMocks.actions.isArchived = true;
+    const { rerender } = render(
+      <DialogProvider>
+        <TooltipProvider>
+          <RepositoryCard repository={{ ...repository, archived: true }} allCategories={[]} viewMode="grid" />
+        </TooltipProvider>
+      </DialogProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: '更多仓库操作' }));
+    const unstarItemGrid = screen.getByRole('menuitem', { name: '取消 Star' });
+    expect(unstarItemGrid).toHaveAttribute('aria-disabled', 'true');
+    expect(unstarItemGrid).toHaveAttribute('data-disabled');
+    expect(unstarItemGrid).toHaveAttribute('title', '已归档仓库无法取消 Star（GitHub 限制）');
+    expect(screen.getByText('已归档仓库无法取消 Star（GitHub 限制）')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    rerender(
+      <DialogProvider>
+        <TooltipProvider>
+          <RepositoryCard repository={{ ...repository, archived: true }} allCategories={[]} viewMode="list" />
+        </TooltipProvider>
+      </DialogProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: '更多仓库操作' }));
+    const unstarItemList = screen.getByRole('menuitem', { name: '取消 Star' });
+    expect(unstarItemList).toHaveAttribute('aria-disabled', 'true');
+    expect(unstarItemList).toHaveAttribute('title', '已归档仓库无法取消 Star（GitHub 限制）');
+    expect(screen.getByText('已归档仓库无法取消 Star（GitHub 限制）')).toBeInTheDocument();
+    expect(actionMocks.actions.unstar).not.toHaveBeenCalled();
+  });
+
+  it('re-renders memoized RepositoryCard when repository.archived changes', async () => {
+    const user = userEvent.setup();
+    actionMocks.actions.isArchived = false;
+    const { rerender } = render(
+      <DialogProvider>
+        <TooltipProvider>
+          <RepositoryCard repository={{ ...repository, archived: false }} allCategories={[]} viewMode="grid" />
+        </TooltipProvider>
+      </DialogProvider>,
+    );
+
+    actionMocks.actions.isArchived = true;
+    rerender(
+      <DialogProvider>
+        <TooltipProvider>
+          <RepositoryCard repository={{ ...repository, archived: true }} allCategories={[]} viewMode="grid" />
+        </TooltipProvider>
+      </DialogProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: '更多仓库操作' }));
+    expect(screen.getByRole('menuitem', { name: '取消 Star' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('已归档仓库无法取消 Star（GitHub 限制）')).toBeInTheDocument();
   });
 });

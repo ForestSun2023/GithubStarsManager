@@ -187,6 +187,7 @@ vi.mock('./components/CategoryEditModal', () => ({
 }));
 vi.mock('./hooks/useDialog', () => ({
   useDialog: () => ({ toast: vi.fn(), confirm: vi.fn().mockResolvedValue(true) }),
+  useOptionalDialog: () => ({ toast: vi.fn(), confirm: vi.fn().mockResolvedValue(true) }),
 }));
 vi.mock('./features/repositories/hooks/useCategorySyncActions', () => ({
   useCategorySyncActions: () => ({ forceSyncToBackend: vi.fn().mockResolvedValue(undefined) }),
@@ -226,6 +227,7 @@ vi.mock('./features/releases/hooks/useReleaseTimelineActions', async () => {
       handleRefresh: vi.fn(),
       handleMarkAllRead: vi.fn(),
       handleUnsubscribeRelease: vi.fn(),
+      handleUnsubscribeReleaseSource: vi.fn(),
     }),
   };
 });
